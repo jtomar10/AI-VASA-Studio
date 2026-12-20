@@ -1,0 +1,46 @@
+
+# ── Audio / Video acquisition 
+yt-dlp                            # Download audio from YouTube URLs
+pydub                             # Audio file manipulation / format conversion
+ffmpeg-python                     # FFmpeg bindings (FFmpeg binary must be installed separately)
+
+# ── Speech-to-Text (local Whisper) 
+openai-whisper                    # OpenAI Whisper (runs locally)
+torch                             # PyTorch backend for Whisper
+torchaudio                        # Audio utilities for PyTorch
+
+# ── Translation (Hindi → English)
+deep-translator                   # Lightweight translation wrapper (Google backend)
+
+# ── LLM Orchestration — LangChain LCEL + Mistral
+langchain
+langchain-core
+langchain-community
+langchain-mistralai                 # LangChain wrapper for Mistral API
+mistralai                           # Official Mistral Python client
+
+# ── RAG Pipeline
+chromadb                          # Local vector store
+sentence-transformers             # HuggingFace embedding models
+langchain-huggingface              # LangChain ↔ HuggingFace embeddings bridge
+huggingface-hub                   # Model downloading from HuggingFace Hub
+tiktoken                          # Token counting for text splitting
+
+# ── PDF & TXT Export
+reportlab                         # PDF generation
+fpdf2                             # Lightweight alternative PDF library
+
+# ── Utilities 
+python-dotenv                     # Load API keys from .env
+numpy
+tqdm                              # Progress bars
+requests
+
+#additional dependencies for OpenRouter
+langchain-openrouter
+langchain-openai
+langchain-groq
+
+#backend dependencies
+fastapi
+uvicorn

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f6f2">
+  <title>AI VASA Studio — Video Analysis</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=3">
+</head>
+<body data-state="idle">
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="#" aria-label="AI VASA Studio home">
+      <span class="brand-mark"><span></span><span></span><span></span></span>
+      <span><strong>AI VASA Studio</strong><small>Video analysis · summary · ask</small></span>
+    </a>
+
+    <div class="side-label">WORKSPACE</div>
+    <button class="side-action active" id="newBtn"><span>＋</span> New analysis</button>
+    <button class="side-action" id="curBtn"><span>◷</span> Current analysis</button>
+
+    <div class="sidebar-bottom">
+      <div class="connection-card">
+        <div class="connection-heading"><span class="dot" id="hDot"></span><strong id="hText">Checking backend…</strong></div>
+        <small id="hHint">Connecting to local FastAPI</small>
+        <button class="text-button" id="hBtn">Check connection ↗</button>
+      </div>
+      <p class="workspace-note"><strong>Local workspace</strong><br><span>Analysis history is not available because the backend does not currently expose a list endpoint.</span></p>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <header class="page-heading">
+      <div class="eyebrow">YOUR PERSONAL VIDEO INTELLIGENCE WORKSPACE</div>
+      <h1>Understand any recording<br class="desktop-break"> in minutes.</h1>
+      <p>Bring in a video or audio file. AI VASA transcribes it, builds a searchable knowledge base, and helps you explore what matters.</p>
+    </header>
+
+    <section class="panel input-panel" aria-labelledby="inputTitle">
+      <div class="section-heading"><div><div class="eyebrow">GET STARTED</div><h2 id="inputTitle">Bring your content in</h2></div><span class="step-label">01 / INPUT</span></div>
+      <div class="mode-tabs">
+        <button class="mode-tab selected" data-mode="url" type="button">↗ Video URL</button>
+        <button class="mode-tab" data-mode="file" type="button">↑ Upload file</button>
+      </div>
+
+      <div id="urlMode" class="field-group">
+        <label for="url">VIDEO LINK</label>
+        <div class="input-wrap"><span>↗</span><input id="url" type="url" placeholder="Paste a publicly accessible video URL…" autocomplete="url"><button id="clearUrl" class="clear-button" type="button" aria-label="Clear URL">×</button></div>
+        <small class="field-help">Use an HTTP or HTTPS URL supported by your backend.</small>
+      </div>
+
+      <div id="fileMode" class="field-group" hidden>
+        <label>UPLOAD MEDIA</label>
+        <label class="drop-zone" id="drop" for="file">
+          <input id="file" type="file" accept=".mp4,.mov,.mkv,.webm,.mp3,.wav,.m4a,.aac,.flac,.ogg">
+          <span class="upload-icon">↑</span><strong>Drop your media here or <u>browse files</u></strong>
+          <small>MP4, MOV, MKV, WEBM, MP3, WAV, M4A, AAC, FLAC, OGG</small>
+          <span id="fname" class="selected-file"></span>
+        </label>
+      </div>
+
+      <div class="input-footer">
+        <div class="language-field"><label for="lang">OUTPUT LANGUAGE</label><select id="lang"><option value="english">English</option><option value="hinglish">Hinglish</option></select></div>
+        <button class="primary-button" id="start" type="button">Start analysis <span>→</span></button>
+      </div>
+      <p class="error-message" id="inErr" hidden></p>
+    </section>
+
+    <section class="panel job-panel" id="jobCard" hidden aria-live="polite">
+      <div class="section-heading"><div><div class="eyebrow">LIVE JOB STATUS</div><h2 id="jTitle">Analysis</h2><small class="job-id" id="jId"></small></div><span class="status-pill" id="pill">Queued</span></div>
+      <div class="progress-track" id="bar"><span></span></div>
+      <div class="job-message-row"><span class="activity-orb"></span><p id="jMsg">Waiting for status from backend…</p></div>
+      <p class="warning-message" id="jWarn" hidden></p>
+      <p class="error-message" id="jErr" hidden></p>
+      <div class="job-actions"><button class="secondary-button" id="refresh" type="button" hidden>Refresh status</button><button class="secondary-button" id="again" type="button" hidden>Start a new analysis</button></div>
+    </section>
+
+    <section class="empty-state" id="emptyCard">
+      <div class="empty-art"><span class="empty-orbit"></span><span class="empty-glyph">✳</span></div>
+      <h3>Your next insight starts here</h3>
+      <p>Add a video or audio file to generate its transcript, summary and key insights.</p>
+    </section>
+
+    <section class="panel results-panel" id="resCard" hidden>
+      <div class="section-heading"><div><div class="eyebrow">YOUR WORK</div><h2>Analysis results</h2></div><span class="step-label">02 / INSIGHTS</span></div>
+      <h3 class="result-title" id="rTitle">Video analysis</h3>
+      <div class="result-tabs">
+        <button class="result-tab selected" data-res="summary" type="button">Summary</button>
+        <button class="result-tab" data-res="insights" type="button">Key insights</button>
+        <button class="result-tab" data-res="transcript" type="button">Transcript</button>
+      </div>
+      <article class="result-content" id="summary"></article>
+      <article class="result-content" id="insights" hidden></article>
+      <article class="result-content transcript-content" id="transcript" hidden></article>
+    </section>
+  </main>
+
+  <aside class="assistant-column">
+    <section class="panel assistant-panel">
+      <div class="assistant-title"><div><div class="eyebrow">ASK YOUR CONTENT</div><h2>AI assistant</h2></div><span class="assistant-spark">✳</span></div>
+      <div class="assistant-status" id="lock"><span class="assistant-avatar">✳</span><div><strong>Grounded in your recording</strong><small>Chat unlocks after analysis completes.</small></div><span class="lock-dot"></span></div>
+      <div class="chat-empty" id="chatEmpty"><span class="chat-spark">✳</span><p>Once your content is processed, ask about its main ideas, specific details, decisions, or anything mentioned in the transcript.</p></div>
+      <div class="messages" id="msgs" aria-live="polite"></div>
+      <div class="suggestions" id="sugg">
+        <button type="button">What are the main takeaways?</button>
+        <button type="button">List the important points</button>
+        <button type="button">What should I remember?</button>
+      </div>
+      <form class="ask-form" id="askForm">
+        <textarea id="q" rows="2" placeholder="Ask a question…" disabled></textarea>
+        <button class="send-button" id="send" type="submit" disabled aria-label="Send question">↑</button>
+      </form>
+      <small class="assistant-footnote">✧ Answers are based on retrieved transcript context.</small>
+    </section>
+    <section class="panel how-panel">
+      <div class="eyebrow">HOW IT WORKS</div>
+      <div class="how-step"><span>01</span><div><strong>Ingest</strong><small>Upload a file or paste a link.</small></div></div>
+      <div class="how-step"><span>02</span><div><strong>Understand</strong><small>Transcription, summary and insights.</small></div></div>
+      <div class="how-step"><span>03</span><div><strong>Explore</strong><small>Ask questions with RAG.</small></div></div>
+    </section>
+  </aside>
+</div>
+<div class="toast" id="toast" hidden></div>
+<script src="app.js?v=3"></script>
+</body>
+</html>
