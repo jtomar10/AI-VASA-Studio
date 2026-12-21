@@ -2,7 +2,11 @@
 "use strict";
 
 /* Change this only if FastAPI runs on a different address. */
-const CFG = { base: "http://127.0.0.1:8000", pollMs: 2500, maxErrors: 6, storageKey: "ai_vasa_active_job_v3" };
+const API_BASE = ["localhost", "127.0.0.1"].includes(window.location.hostname)
+  ? "http://127.0.0.1:8000"
+  : "https://ai-vasa-studio.onrender.com";
+
+const CFG = { base: API_BASE, pollMs: 2500, maxErrors: 6, storageKey: "ai_vasa_active_job_v3" };
 const $ = id => document.getElementById(id);
 const S = { state: "idle", mode: "url", id: null, token: null, timer: null, inflight: false, errs: 0, generation: 0, asking: false };
 const LABEL = { idle: "Ready", uploading: "Uploading", queued: "Queued", processing: "Processing", completed: "Completed", failed: "Failed" };
