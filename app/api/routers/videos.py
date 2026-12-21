@@ -2,8 +2,16 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile, status
-from core.rag_engine import load_rag_chain
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    UploadFile,
+    status,
+)
 
 from app.config import ALLOWED_MEDIA_EXTENSIONS, MAX_UPLOAD_BYTES, UPLOAD_DIR
 from app.schemas.videos import (
@@ -19,49 +27,100 @@ from app.services.video_service import process_video_job
 
 router = APIRouter(prefix="/api/v1/videos", tags=["videos"])
 
+ALLOWED_VIDEO_HOSTS = {
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "music.youtube.com",
+    "youtu.be",
+    "www.youtube-nocookie.com",
+}
 
-def _get_job_or_404(video_id: str) -> VideoJob:
-    job = job_manager.get(video_id)
+
+def _get_authorized_job(
+    video_id: str,
+    authorization: str | None,
+) -> VideoJob:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=401,
+            detail="A valid Bearer access token is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    token = authorization[7:].strip()
+    job = job_manager.authorize(video_id, token)
+
     if job is None:
         raise HTTPException(status_code=404, detail="Video job not found.")
+
+    if job.is_expired and job.status not in {"queued", "processing"}:
+        raise HTTPException(status_code=404, detail="Video job has expired.")
+
     return job
 
 
 def _require_completed(job: VideoJob) -> dict:
     if job.status == "failed":
-        raise HTTPException(status_code=409, detail=f"Video processing failed: {job.error}")
+        raise HTTPException(
+            status_code=409,
+            detail=f"Video processing failed: {job.error}",
+        )
+
     if job.status != "completed" or job.result is None:
-        raise HTTPException(status_code=409, detail="Video is not ready yet. Check its status.")
+        raise HTTPException(
+            status_code=409,
+            detail="Video is not ready yet. Check its status.",
+        )
+
     return job.result
 
 
 def _validate_http_url(source: str) -> str:
-    parsed = urlsplit(source.strip())
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    cleaned = source.strip()
+    parsed = urlsplit(cleaned)
+
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.hostname.lower() not in ALLOWED_VIDEO_HOSTS
+    ):
         raise HTTPException(
             status_code=422,
-            detail="source must be an http(s) video URL. Use the upload endpoint for local media.",
+            detail=(
+                "Only supported YouTube URLs are accepted. "
+                "Use the upload endpoint for local media."
+            ),
         )
-    return source.strip()
+
+    return cleaned
 
 
 @router.post(
     "",
     response_model=VideoAcceptedResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    summary="Start processing a video URL",
+    summary="Start processing a YouTube video URL",
 )
 def create_video(
     payload: VideoURLRequest,
     background_tasks: BackgroundTasks,
 ):
     source = _validate_http_url(payload.source)
-    job = job_manager.create(language=payload.language)
+    job, access_token = job_manager.create(language=payload.language)
+
     background_tasks.add_task(
-        process_video_job, job.video_id, source, payload.language
+        process_video_job,
+        job.video_id,
+        source,
+        payload.language,
     )
+
     return VideoAcceptedResponse(
         video_id=job.video_id,
+        access_token=access_token,
         status="queued",
         message="Video processing has been queued.",
     )
@@ -71,7 +130,7 @@ def create_video(
     "/upload",
     response_model=VideoAcceptedResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    summary="Upload a local audio/video file for processing",
+    summary="Upload an audio/video file for processing",
 )
 async def upload_video(
     background_tasks: BackgroundTasks,
@@ -79,13 +138,20 @@ async def upload_video(
     language: str = Form("english"),
 ):
     if language not in {"english", "hinglish"}:
-        raise HTTPException(status_code=422, detail="language must be 'english' or 'hinglish'.")
+        raise HTTPException(
+            status_code=422,
+            detail="language must be 'english' or 'hinglish'.",
+        )
 
     suffix = Path(file.filename or "").suffix.lower()
+
     if suffix not in ALLOWED_MEDIA_EXTENSIONS:
         raise HTTPException(
             status_code=415,
-            detail=f"Unsupported file extension. Allowed: {', '.join(sorted(ALLOWED_MEDIA_EXTENSIONS))}",
+            detail=(
+                "Unsupported file extension. Allowed: "
+                f"{', '.join(sorted(ALLOWED_MEDIA_EXTENSIONS))}"
+            ),
         )
 
     destination = UPLOAD_DIR / f"{uuid.uuid4().hex}{suffix}"
@@ -97,16 +163,25 @@ async def upload_video(
                 chunk = await file.read(1024 * 1024)
                 if not chunk:
                     break
+
                 total_bytes += len(chunk)
+
                 if total_bytes > MAX_UPLOAD_BYTES:
                     raise HTTPException(
                         status_code=413,
-                        detail=f"Upload exceeds the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.",
+                        detail=(
+                            f"Upload exceeds the "
+                            f"{MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit."
+                        ),
                     )
+
                 output_file.write(chunk)
 
         if total_bytes == 0:
-            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded file is empty.",
+            )
 
     except Exception:
         destination.unlink(missing_ok=True)
@@ -114,21 +189,32 @@ async def upload_video(
     finally:
         await file.close()
 
-    job = job_manager.create(language=language)
+    job, access_token = job_manager.create(language=language)
+    job_manager.set_source_path(job.video_id, str(destination))
+
     background_tasks.add_task(
-        process_video_job, job.video_id, str(destination), language
+        process_video_job,
+        job.video_id,
+        str(destination),
+        language,
     )
+
     return VideoAcceptedResponse(
         video_id=job.video_id,
+        access_token=access_token,
         status="queued",
         message="Uploaded file saved; processing has been queued.",
     )
 
 
 @router.get("/{video_id}", response_model=VideoStatusResponse)
-def get_video_status(video_id: str):
-    job = _get_job_or_404(video_id)
+def get_video_status(
+    video_id: str,
+    authorization: str | None = Header(default=None),
+):
+    job = _get_authorized_job(video_id, authorization)
     result = job.result or {}
+
     return VideoStatusResponse(
         video_id=job.video_id,
         status=job.status,
@@ -145,9 +231,13 @@ def get_video_status(video_id: str):
 
 
 @router.get("/{video_id}/transcript", response_model=TranscriptResponse)
-def get_transcript(video_id: str):
-    job = _get_job_or_404(video_id)
+def get_transcript(
+    video_id: str,
+    authorization: str | None = Header(default=None),
+):
+    job = _get_authorized_job(video_id, authorization)
     result = _require_completed(job)
+
     return TranscriptResponse(
         video_id=video_id,
         transcript=result.get("transcript", ""),
@@ -155,9 +245,13 @@ def get_transcript(video_id: str):
 
 
 @router.get("/{video_id}/summary")
-def get_summary(video_id: str):
-    job = _get_job_or_404(video_id)
+def get_summary(
+    video_id: str,
+    authorization: str | None = Header(default=None),
+):
+    job = _get_authorized_job(video_id, authorization)
     result = _require_completed(job)
+
     return {
         "video_id": video_id,
         "title": result.get("title"),
@@ -167,45 +261,43 @@ def get_summary(video_id: str):
 
 
 @router.get("/{video_id}/insights")
-def get_insights(video_id: str):
-    job = _get_job_or_404(video_id)
+def get_insights(
+    video_id: str,
+    authorization: str | None = Header(default=None),
+):
+    job = _get_authorized_job(video_id, authorization)
     result = _require_completed(job)
+
     return {
         "video_id": video_id,
         "insights": result.get("insights"),
     }
 
 
-
 @router.post("/{video_id}/ask", response_model=AskResponse)
-def ask_video_question(video_id: str, payload: AskRequest):
-    job = _get_job_or_404(video_id)
-    result = _require_completed(job)
+def ask_video_question(
+    video_id: str,
+    payload: AskRequest,
+    authorization: str | None = Header(default=None),
+):
+    job = _get_authorized_job(video_id, authorization)
+    _require_completed(job)
 
-    collection_name = result.get("collection_name")
-    content_type = result.get("content_type", "general")
-
-    if not collection_name:
+    if job.rag_chain is None:
         raise HTTPException(
             status_code=503,
-            detail="The saved video does not have a Chroma collection name.",
+            detail=(
+                "The RAG session is unavailable. "
+                "This job may have been interrupted or expired."
+            ),
         )
 
     try:
-        # Reuse the chain during this server session.
-        # After a restart, reconstruct it from the persisted Chroma collection.
-        if job.rag_chain is None:
-            job.rag_chain = load_rag_chain(
-                collection_name=collection_name,
-                content_type=content_type,
-            )
-
         answer = job.rag_chain.invoke(payload.question.strip())
-
     except Exception as exc:
         raise HTTPException(
             status_code=503,
-            detail=f"Unable to load or query the video's RAG collection: {exc}",
+            detail="Unable to query this video's RAG session.",
         ) from exc
 
     return AskResponse(

@@ -1,4 +1,5 @@
 from typing import Literal, Optional
+
 from pydantic import BaseModel, Field
 
 
@@ -12,6 +13,7 @@ class VideoURLRequest(BaseModel):
 
 class VideoAcceptedResponse(BaseModel):
     video_id: str
+    access_token: str
     status: Literal["queued"]
     message: str
 

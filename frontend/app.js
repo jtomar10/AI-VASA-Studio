@@ -4,7 +4,7 @@
 /* Change this only if FastAPI runs on a different address. */
 const CFG = { base: "http://127.0.0.1:8000", pollMs: 2500, maxErrors: 6, storageKey: "ai_vasa_active_job_v3" };
 const $ = id => document.getElementById(id);
-const S = { state: "idle", mode: "url", id: null, timer: null, inflight: false, errs: 0, generation: 0, asking: false };
+const S = { state: "idle", mode: "url", id: null, token: null, timer: null, inflight: false, errs: 0, generation: 0, asking: false };
 const LABEL = { idle: "Ready", uploading: "Uploading", queued: "Queued", processing: "Processing", completed: "Completed", failed: "Failed" };
 const MESSAGE = {
   idle: "Add a video link or media file to begin.",
@@ -41,15 +41,29 @@ class ApiError extends Error { constructor(message, network = false) { super(mes
 
 async function api(path, options = {}) {
   let response;
+  const headers = new Headers(options.headers || {});
+
+  if (S.token) {
+    headers.set("Authorization", `Bearer ${S.token}`);
+  }
+
   try {
-    response = await fetch(CFG.base + path, { ...options, cache: "no-store" });
+    response = await fetch(CFG.base + path, {
+      ...options,
+      headers,
+      cache: "no-store"
+    });
   } catch (error) {
     console.error("[AI VASA] Network/CORS error:", error);
     throw new ApiError("Cannot reach FastAPI. Check that the backend is running and CORS allows this frontend origin.", true);
   }
+
   let data = null;
   try { data = await response.json(); } catch { /* response may not contain JSON */ }
-  log(response.status, options.method || "GET", path, data);
+
+  // Never log response bodies: job creation responses contain bearer tokens.
+  log(response.status, options.method || "GET", path);
+
   if (!response.ok) throw new ApiError(friendly(response.status, data));
   return data;
 }
@@ -68,7 +82,7 @@ function uploadFile(file, language, progress) {
     request.onload = () => {
       let data = null;
       try { data = JSON.parse(request.responseText); } catch {}
-      log(request.status, "POST", "/api/v1/videos/upload", data);
+      log(request.status, "POST", "/api/v1/videos/upload");
       if (request.status >= 200 && request.status < 300) resolve(data);
       else reject(new ApiError(friendly(request.status, data)));
     };
@@ -77,13 +91,25 @@ function uploadFile(file, language, progress) {
 }
 
 function persistJob() {
-  if (!S.id) return;
-  const snapshot = { id: S.id, title: $("jTitle").textContent || "Analysis", state: S.state, savedAt: Date.now() };
-  try { localStorage.setItem(CFG.storageKey, JSON.stringify(snapshot)); }
-  catch (error) { console.warn("[AI VASA] Could not persist job state", error); }
+  if (!S.id || !S.token) return;
+
+  const snapshot = {
+    id: S.id,
+    token: S.token,
+    title: $("jTitle").textContent || "Analysis",
+    state: S.state,
+    savedAt: Date.now()
+  };
+
+  try {
+    sessionStorage.setItem(CFG.storageKey, JSON.stringify(snapshot));
+  } catch (error) {
+    console.warn("[AI VASA] Could not persist session job state", error);
+  }
 }
+
 function clearPersistedJob() {
-  try { localStorage.removeItem(CFG.storageKey); } catch {}
+  try { sessionStorage.removeItem(CFG.storageKey); } catch {}
 }
 function setState(state) {
   S.state = state;
@@ -203,6 +229,7 @@ async function finish(data) {
 function resetJob() {
   stopPolling();
   S.id = null;
+  S.token = null;
   clearPersistedJob();
   $("msgs").replaceChildren();
   show("jErr", ""); show("jWarn", "");
@@ -245,7 +272,12 @@ async function startAnalysis() {
       console.error("[AI VASA] Unexpected accepted-job response:", response);
       throw new Error("The backend response did not contain video_id. Check the POST response in the terminal or browser Network panel.");
     }
+    if (!response.access_token) {
+      throw new Error("The backend did not return an access token. Please check the API response.");
+    }
+
     S.id = response.video_id;
+    S.token = response.access_token;
     $("jId").textContent = "Job ID: " + S.id;
     setState("queued");
     $("jMsg").textContent = response.message || MESSAGE.queued;
@@ -261,9 +293,18 @@ async function startAnalysis() {
 
 async function restoreJob() {
   let saved;
-  try { saved = JSON.parse(localStorage.getItem(CFG.storageKey) || "null"); } catch {}
-  if (!saved || !saved.id) return false;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(CFG.storageKey) || "null");
+  } catch {}
+
+  // A job ID without its matching bearer token cannot be restored.
+  if (!saved || !saved.id || !saved.token) {
+    clearPersistedJob();
+    return false;
+  }
+
   S.id = saved.id;
+  S.token = saved.token;
   $("jTitle").textContent = saved.title || "Restored analysis";
   $("jId").textContent = "Job ID: " + S.id;
   $("jMsg").textContent = "Restoring your previous analysis and checking its current server status…";

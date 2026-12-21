@@ -44,3 +44,7 @@ langchain-groq
 #backend dependencies
 fastapi
 uvicorn
+
+#other dependencies
+python-multipart
+langchain-text-splitters

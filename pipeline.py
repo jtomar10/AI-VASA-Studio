@@ -1,3 +1,4 @@
+import tempfile
 import uuid
 
 from dotenv import load_dotenv
@@ -14,43 +15,49 @@ load_dotenv()
 def run_pipeline(source: str, language: str = "english") -> dict:
     print("Starting AI Video Assistant")
 
-    # 1. Acquire and split the audio.
-    chunks = process_input(source)
+    with tempfile.TemporaryDirectory(prefix="ai_vasa_") as work_dir:
+        # 1. Acquire and split audio.
+        chunks = process_input(source, work_dir)
 
-    # 2. Transcribe the audio.
-    transcript = transcribe_all(chunks, language)
-    if not transcript:
-        raise RuntimeError("Transcription returned no text. No summary or RAG index was created.")
+        # 2. Transcribe audio.
+        transcript = transcribe_all(chunks, language)
 
-    print(f"\nTranscript preview (first 300 characters):\n{transcript[:300]}")
+        if not transcript:
+            raise RuntimeError(
+                "Transcription returned no text. "
+                "No summary or RAG index was created."
+            )
 
-    # 3. Classify the video's main content type.
-    content_type = classify_content_type(transcript)
-    print(f"\nDetected video category: {content_type}")
+        print(f"\nTranscript preview (first 300 characters):\n{transcript[:300]}")
 
-    # 4. Generate the title and summary together to avoid an extra LLM call.
-    video_analysis = summarize_video(transcript, content_type)
+        # 3. Classify the video's main content type.
+        content_type = classify_content_type(transcript)
+        print(f"\nDetected video category: {content_type}")
 
-    # 5. Extract category-relevant insights in one call.
-    insights = extract_video_insights(transcript, content_type)
+        # 4. Generate title and summary.
+        video_analysis = summarize_video(transcript, content_type)
 
-    # 6. Create an isolated persistent collection for this video.
-    collection_name = f"video_{uuid.uuid4().hex}"
-    rag_chain = build_rag_chain(
-        transcript=transcript,
-        content_type=content_type,
-        collection_name=collection_name,
-    )
+        # 5. Extract category-relevant insights.
+        insights = extract_video_insights(transcript, content_type)
 
-    return {
-        "title": video_analysis["title"],
-        "content_type": content_type,
-        "transcript": transcript,
-        "summary": video_analysis["summary"],
-        "insights": insights,
-        "collection_name": collection_name,
-        "rag_chain": rag_chain,
-    }
+        # 6. Create an isolated persistent collection for this video.
+        collection_name = f"video_{uuid.uuid4().hex}"
+
+        rag_chain = build_rag_chain(
+            transcript=transcript,
+            content_type=content_type,
+            collection_name=collection_name,
+        )
+
+        return {
+            "title": video_analysis["title"],
+            "content_type": content_type,
+            "transcript": transcript,
+            "summary": video_analysis["summary"],
+            "insights": insights,
+            "collection_name": collection_name,
+            "rag_chain": rag_chain,
+        }
 
 
 if __name__ == "__main__":
@@ -75,10 +82,13 @@ if __name__ == "__main__":
 
     while True:
         question = input("You: ").strip()
+
         if question.lower() in {"exit", "quit", "q"}:
             print("Goodbye!")
             break
+
         if not question:
             continue
+
         answer = ask_question(rag_chain, question)
         print(f"\nAssistant: {answer}\n")
