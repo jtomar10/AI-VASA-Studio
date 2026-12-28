@@ -4,7 +4,7 @@
 /* Change this only if FastAPI runs on a different address. */
 const API_BASE = ["localhost", "127.0.0.1"].includes(window.location.hostname)
   ? "http://127.0.0.1:8000"
-  : "https://ai-vasa-studio.onrender.com";
+  : "https://ip-172-31-39-186.tail896c27.ts.net";
 
 const CFG = { base: API_BASE, pollMs: 2500, maxErrors: 6, storageKey: "ai_vasa_active_job_v3" };
 const $ = id => document.getElementById(id);
